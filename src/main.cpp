@@ -295,137 +295,304 @@ void initDefaultImages() {
 // ---------- HTML ----------
 static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>16×16 RGB Matrix</title>
+<title>16×16 RGB Matrix Controller</title>
 <style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: sans-serif; background: #111; color: #eee;
-    margin: 0; padding: 16px; display: flex; flex-direction: column; align-items: center;
-  }
-  h1 { font-size: 1.2rem; margin: 0 0 10px; }
-  #grid {
-    display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px;
-    width: min(90vw, 400px); margin-bottom: 14px;
-  }
-  .cell {
-    aspect-ratio: 1/1; background: #222; border: 1px solid #333;
-    border-radius: 3px; cursor: pointer; transition: transform .05s;
-  }
-  .cell:hover { transform: scale(1.15); border-color: #888; z-index: 2; }
-  .panel {
-    display: flex; flex-wrap: wrap; gap: 10px;
-    justify-content: center; align-items: center; max-width: 420px;
-  }
-  label { font-size: 0.85rem; color: #aaa; }
-  input[type="color"] { width: 48px; height: 36px; border: none; background: none; cursor: pointer; }
-  input[type="range"] { width: 100px; }
-  input[type="number"] {
-    width: 60px; background: #222; color: #eee;
-    border: 1px solid #555; border-radius: 4px; padding: 4px; text-align: center;
-  }
-  button {
-    background: #333; color: #eee; border: 1px solid #555;
-    border-radius: 6px; padding: 8px 14px; font-size: 0.9rem; cursor: pointer;
-  }
-  button:hover { background: #444; }
-  button.active { background: #0a84ff; border-color: #0a84ff; color: #fff; }
-  .info { font-size: 0.75rem; color: #666; margin-top: 8px; text-align: center; }
+:root {
+  --bg: #111; --fg: #eee; --panel: #1a1a1a; --accent: #0a84ff;
+  --cell: #222; --grid: #333; --btn: #333; --btn-hover: #444;
+  --input-bg: #222; --input-border: #555;
+}
+[data-theme="light"] {
+  --bg: #f5f5f5; --fg: #111; --panel: #fff; --accent: #007aff;
+  --cell: #ddd; --grid: #bbb; --btn: #e0e0e0; --btn-hover: #d0d0d0;
+  --input-bg: #fff; --input-border: #ccc;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg); color: var(--fg); min-height: 100vh;
+  display: flex; flex-direction: column;
+}
+header {
+  display: flex; gap: 4px; padding: 8px;
+  background: var(--panel); border-bottom: 1px solid var(--grid);
+  overflow-x: auto; position: sticky; top: 0; z-index: 10;
+}
+header button {
+  background: var(--btn); color: var(--fg); border: 1px solid var(--grid);
+  padding: 8px 14px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  font-size: 0.9rem;
+}
+header button:hover { background: var(--btn-hover); }
+header button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+main { flex: 1; padding: 16px; max-width: 480px; margin: 0 auto; width: 100%; }
+.tab { display: none; animation: fade .2s; }
+.tab.active { display: block; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
+.remote-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.remote-btn {
+  aspect-ratio: 1; background: var(--btn); border: 1px solid var(--grid);
+  border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  font-size: 1rem; font-weight: 600; cursor: pointer; color: var(--fg);
+}
+.remote-btn:hover { background: var(--btn-hover); }
+.remote-btn:active { transform: scale(0.92); }
+.slot-row { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+.slot-row select, .slot-row button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--grid); background: var(--btn); color: var(--fg); cursor: pointer; }
+.editor-grid {
+  display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px;
+  width: 100%; max-width: 320px; margin: 0 auto 12px;
+}
+.editor-cell { aspect-ratio: 1; background: var(--cell); border: 1px solid var(--grid); border-radius: 2px; cursor: pointer; }
+.editor-cell:hover { transform: scale(1.2); border-color: var(--accent); z-index: 2; }
+.tools { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.tools input[type="color"] { width: 44px; height: 36px; border: none; background: none; cursor: pointer; }
+.tools input[type="range"] { width: 100px; }
+.assign-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.assign-table th, .assign-table td { padding: 6px 4px; border: 1px solid var(--grid); text-align: center; }
+.assign-table th { background: var(--panel); }
+.assign-table input {
+  width: 48px; text-align: center; background: var(--input-bg); color: var(--fg);
+  border: 1px solid var(--input-border); border-radius: 4px; padding: 4px;
+}
+.assign-btn { text-align: center; margin-top: 12px; }
+.settings-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--grid); }
+.settings-row select { padding: 6px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: 4px; }
+.info { text-align: center; font-size: 0.7rem; color: #888; margin-top: 20px; padding-bottom: 20px; }
 </style>
 </head>
-<body>
-<h1>🎨 16×16 RGB Matrix</h1>
-<div id="grid"></div>
+<body data-theme="dark">
 
-<div class="panel">
-  <label>Цвет</label>
-  <input type="color" id="picker" value="#ff0000">
+<header id="tabs">
+  <button onclick="showTab('remote',this)" class="active" data-t="remote">Remote</button>
+  <button onclick="showTab('library',this)" data-t="library">Library</button>
+  <button onclick="showTab('assign',this)" data-t="assign">Assign</button>
+  <button onclick="showTab('settings',this)" data-t="settings">Settings</button>
+  <button onclick="showTab('help',this)" data-t="help">Help</button>
+</header>
 
-  <button id="btnErase" onclick="toggleErase()">Ластик</button>
-  <button onclick="clearAll()">Очистить</button>
+<main>
+  <div id="tab-remote" class="tab active">
+    <h2 data-t="remoteTitle">Virtual Buttons</h2>
+    <div class="remote-grid" id="remoteGrid"></div>
+  </div>
 
-  <label>Ярк: <span id="briVal">64</span></label>
-  <input type="range" id="briRange" min="0" max="255" value="64"
-         oninput="setBri(this.value)">
+  <div id="tab-library" class="tab">
+    <h2 data-t="libraryTitle">Image Library</h2>
+    <div class="slot-row">
+      <label data-t="slot">Slot:</label>
+      <select id="libSlot" onchange="loadLibSlot()"></select>
+      <button onclick="saveLibSlot()" data-t="save">Save</button>
+      <button onclick="clearLibSlot()" data-t="clear">Clear</button>
+    </div>
+    <div class="editor-grid" id="libGrid"></div>
+    <div class="tools">
+      <label data-t="color">Color:</label>
+      <input type="color" id="libColor" value="#ff0000">
+      <button id="btnErase" onclick="toggleErase()" data-t="erase">Eraser</button>
+      <label data-t="brightness">Brightness:</label>
+      <input type="range" id="briRange" min="0" max="255" value="64" oninput="setBri(this.value)">
+      <span id="briVal">64</span>
+    </div>
+  </div>
 
-  <label>Пин</label>
-  <input type="number" id="pinVal" value="9" min="0" max="48">
-  <button onclick="setPin()">OK</button>
-</div>
+  <div id="tab-assign" class="tab">
+    <h2 data-t="assignTitle">Button Mapping</h2>
+    <table class="assign-table">
+      <thead><tr><th data-t="btn">Btn</th><th data-t="pin">Pin</th><th data-t="image">Image</th></tr></thead>
+      <tbody id="assignBody"></tbody>
+    </table>
+    <div class="assign-btn"><button onclick="saveAssign()" data-t="apply">Apply</button></div>
+  </div>
 
-<div class="info">
-  Клик — закрасить &bull; Shift+клик — стереть<br>
-  SSID: ESP32-RGB-AP &bull; IP: 192.168.4.1
-</div>
+  <div id="tab-settings" class="tab">
+    <h2 data-t="settingsTitle">Settings</h2>
+    <div class="settings-row">
+      <label data-t="theme">Theme:</label>
+      <select id="setTheme" onchange="applyTheme()"><option value="dark">Dark</option><option value="light">Light</option></select>
+    </div>
+    <div class="settings-row">
+      <label data-t="language">Language:</label>
+      <select id="setLang" onchange="applyLang()"><option value="en">English</option><option value="ua">Українська</option></select>
+    </div>
+    <div class="assign-btn"><button onclick="saveSettings()" data-t="apply">Apply</button></div>
+  </div>
+
+  <div id="tab-help" class="tab">
+    <h2 data-t="helpTitle">Help</h2>
+    <p style="text-align:center; color:#888; margin-top:40px;" data-t="helpSoon">Coming soon...</p>
+  </div>
+</main>
+<div class="info">SSID: ESP32-RGB-AP • IP: 192.168.4.1</div>
 
 <script>
-const W = 16, H = 16;
-let currentColor = '#ff0000';
-let isEraser = false;
-let isDrawing = false;
+const T = {
+  en: { remote:"Remote", library:"Library", assign:"Assign", settings:"Settings", help:"Help",
+        remoteTitle:"Virtual Buttons", libraryTitle:"Image Library", assignTitle:"Button Mapping", settingsTitle:"Settings", helpTitle:"Help",
+        slot:"Slot", save:"Save", load:"Load", clear:"Clear", color:"Color", erase:"Eraser", brightness:"Brightness",
+        btn:"Btn", pin:"Pin", image:"Image", apply:"Apply", theme:"Theme", language:"Language", helpSoon:"Coming soon..." },
+  ua: { remote:"Пульт", library:"Бібліотека", assign:"Назначення", settings:"Налаштування", help:"Довідка",
+        remoteTitle:"Віртуальні кнопки", libraryTitle:"Бібліотека", assignTitle:"Назначення", settingsTitle:"Налаштування", helpTitle:"Довідка",
+        slot:"Слот", save:"Зберегти", load:"Завантажити", clear:"Очистити", color:"Колір", erase:"Гумка", brightness:"Яскравість",
+        btn:"Кнопка", pin:"Пін", image:"Зображення", apply:"Застосувати", theme:"Тема", language:"Мова", helpSoon:"Незабаром..." }
+};
 
-const grid = document.getElementById('grid');
-for (let y = 0; y < H; y++) {
-  for (let x = 0; x < W; x++) {
-    const d = document.createElement('div');
-    d.className = 'cell';
-    d.dataset.x = x;
-    d.dataset.y = y;
-    d.addEventListener('mousedown', e => { isDrawing = true; paint(x, y, e); });
-    d.addEventListener('mouseenter', e => { if (isDrawing) paint(x, y, e); });
-    d.addEventListener('mouseup', () => { isDrawing = false; });
-    grid.appendChild(d);
+let isErasing = false, isDrawing = false;
+let libData = new Uint8Array(768);
+let currentSlot = 0;
+
+function applyLang() {
+  const l = document.getElementById('setLang').value;
+  document.querySelectorAll('[data-t]').forEach(el => {
+    const k = el.dataset.t;
+    if (T[l][k]) el.textContent = T[l][k];
+  });
+}
+function applyTheme() {
+  document.body.dataset.theme = document.getElementById('setTheme').value;
+}
+function showTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
+function initRemote() {
+  const g = document.getElementById('remoteGrid');
+  for (let i = 0; i < 20; i++) {
+    const b = document.createElement('button');
+    b.className = 'remote-btn'; b.textContent = i + 1;
+    b.onclick = () => fetch('/api/button/press?id=' + i);
+    g.appendChild(b);
   }
 }
-document.body.addEventListener('mouseup', () => { isDrawing = false; });
 
-document.getElementById('picker').addEventListener('input', e => {
-  currentColor = e.target.value;
-  isEraser = false;
-  document.getElementById('btnErase').classList.remove('active');
-});
-
-function hexToRgb(hex) {
-  const r = parseInt(hex.substr(1,2), 16);
-  const g = parseInt(hex.substr(3,2), 16);
-  const b = parseInt(hex.substr(5,2), 16);
-  return [r, g, b];
+function initLibGrid() {
+  const g = document.getElementById('libGrid');
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = document.createElement('div');
+      d.className = 'editor-cell';
+      d.dataset.x = x; d.dataset.y = y;
+      d.addEventListener('mousedown', e => { isDrawing = true; paint(x, y, e); });
+      d.addEventListener('mouseenter', e => { if (isDrawing) paint(x, y, e); });
+      d.addEventListener('mouseup', () => { isDrawing = false; });
+      g.appendChild(d);
+    }
+  }
+  document.body.addEventListener('mouseup', () => { isDrawing = false; });
 }
-
 function paint(x, y, e) {
   let r, g, b, color;
-  if (isEraser || (e && e.shiftKey)) {
-    r = g = b = 0; color = '#222';
-  } else {
-    [r, g, b] = hexToRgb(currentColor); color = currentColor;
+  if (isErasing || (e && e.shiftKey)) { r = g = b = 0; color = 'var(--cell)'; }
+  else {
+    const c = document.getElementById('libColor').value;
+    r = parseInt(c.substr(1,2),16); g = parseInt(c.substr(3,2),16); b = parseInt(c.substr(5,2),16);
+    color = c;
   }
-  const cell = document.querySelector(`.cell[data-x="${x}"][data-y="${y}"]`);
-  if (cell) cell.style.background = color;
+  const idx = (y * 16 + x) * 3;
+  libData[idx] = r; libData[idx+1] = g; libData[idx+2] = b;
+  document.querySelector(`.editor-cell[data-x="${x}"][data-y="${y}"]`).style.background = color;
   fetch(`/api/pixel?x=${x}&y=${y}&r=${r}&g=${g}&b=${b}`);
 }
-
 function toggleErase() {
-  isEraser = !isEraser;
-  document.getElementById('btnErase').classList.toggle('active', isEraser);
+  isErasing = !isErasing;
+  document.getElementById('btnErase').classList.toggle('active', isErasing);
 }
-
-function clearAll() {
-  fetch('/api/clear');
-  document.querySelectorAll('.cell').forEach(c => c.style.background = '#222');
-}
-
 function setBri(v) {
-  document.getElementById('briVal').innerText = v;
+  document.getElementById('briVal').textContent = v;
   fetch('/api/brightness?val=' + v);
 }
-
-function setPin() {
-  const v = document.getElementById('pinVal').value;
-  fetch('/api/pin?val=' + v).then(r => r.text()).then(p => console.log('Pin set to', p));
+function clearLibSlot() {
+  libData.fill(0);
+  document.querySelectorAll('.editor-cell').forEach(c => c.style.background = 'var(--cell)');
+  fetch('/api/clear');
 }
+function saveLibSlot() {
+  const s = String.fromCharCode.apply(null, libData);
+  fetch('/api/image/save?id=' + currentSlot, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: btoa(s) })
+  }).then(() => alert('Saved'));
+}
+function loadLibSlot() {
+  currentSlot = parseInt(document.getElementById('libSlot').value);
+  fetch('/api/image/get?id=' + currentSlot).then(r => r.json()).then(j => {
+    if (j.data) {
+      const dec = atob(j.data);
+      for (let i = 0; i < 768; i++) libData[i] = dec.charCodeAt(i);
+    } else { libData.fill(0); }
+    drawLibGrid();
+  }).catch(() => { libData.fill(0); drawLibGrid(); });
+}
+function drawLibGrid() {
+  document.querySelectorAll('.editor-cell').forEach(d => {
+    const x = +d.dataset.x, y = +d.dataset.y, idx = (y * 16 + x) * 3;
+    d.style.background = `rgb(${libData[idx]},${libData[idx+1]},${libData[idx+2]})`;
+  });
+}
+
+function initAssign() {
+  const tb = document.getElementById('assignBody');
+  fetch('/api/button/list').then(r => r.json()).then(cfg => {
+    for (let i = 0; i < 20; i++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${i+1}</td><td><input id="apin${i}" value="${cfg.buttons[i].pin}"></td><td><input id="aimg${i}" value="${cfg.buttons[i].imageId}"></td>`;
+      tb.appendChild(tr);
+    }
+  });
+}
+function saveAssign() {
+  const btns = [];
+  for (let i = 0; i < 20; i++) {
+    btns.push({ pin: parseInt(document.getElementById('apin'+i).value), imageId: parseInt(document.getElementById('aimg'+i).value) });
+  }
+  fetch('/api/button/set', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ buttons: btns })
+  }).then(() => alert('Applied'));
+}
+
+function loadSettings() {
+  fetch('/api/ui/get').then(r => r.json()).then(cfg => {
+    document.getElementById('setLang').value = cfg.language === 1 ? 'ua' : 'en';
+    document.getElementById('setTheme').value = cfg.theme === 1 ? 'light' : 'dark';
+    applyLang(); applyTheme();
+  });
+}
+function saveSettings() {
+  const cfg = {
+    language: document.getElementById('setLang').value === 'ua' ? 1 : 0,
+    theme: document.getElementById('setTheme').value === 'light' ? 1 : 0
+  };
+  fetch('/api/ui/set', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg)
+  }).then(() => alert('Saved'));
+}
+
+function initSlots() {
+  const sel = document.getElementById('libSlot');
+  for (let i = 0; i < 20; i++) {
+    const opt = document.createElement('option');
+    opt.value = i; opt.textContent = 'Slot ' + i;
+    sel.appendChild(opt);
+  }
+}
+
+window.onload = () => {
+  initSlots();
+  initRemote();
+  initLibGrid();
+  initAssign();
+  loadSettings();
+};
 </script>
 </body>
 </html>
@@ -476,6 +643,158 @@ void handlePin() {
   server.send(200, "text/plain", String(currentPin));
 }
 
+// ---------- Base64 ----------
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+String b64enc(const uint8_t* data, size_t len) {
+  String out;
+  out.reserve(((len + 2) / 3) * 4);
+  for (size_t i = 0; i < len; i += 3) {
+    uint32_t buf = data[i] << 16;
+    if (i + 1 < len) buf |= data[i+1] << 8;
+    if (i + 2 < len) buf |= data[i+2];
+    out += B64[(buf >> 18) & 0x3F];
+    out += B64[(buf >> 12) & 0x3F];
+    out += (i + 1 < len) ? B64[(buf >> 6) & 0x3F] : '=';
+    out += (i + 2 < len) ? B64[buf & 0x3F] : '=';
+  }
+  return out;
+}
+
+size_t b64dec(const char* in, uint8_t* out, size_t outLen) {
+  int buf = 0, bits = 0;
+  size_t j = 0;
+  for (size_t i = 0; in[i]; i++) {
+    char c = in[i];
+    int v = -1;
+    if (c >= 'A' && c <= 'Z') v = c - 'A';
+    else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+    else if (c >= '0' && c <= '9') v = c - '0' + 52;
+    else if (c == '+') v = 62;
+    else if (c == '/') v = 63;
+    else if (c == '=') break;
+    if (v < 0) continue;
+    buf = (buf << 6) | v; bits += 6;
+    if (bits >= 8) {
+      if (j >= outLen) break;
+      out[j++] = (buf >> (bits - 8)) & 0xFF;
+      bits -= 8;
+    }
+  }
+  return j;
+}
+
+// ---------- New API handlers ----------
+void handleButtonPress() {
+  int id = server.arg("id").toInt();
+  if (id < 0 || id >= BUTTON_COUNT) { server.send(400, "text/plain", "bad id"); return; }
+  ButtonConfig& cfg = gConfig.buttons[id];
+  if (cfg.imageId == 255 || cfg.imageId >= IMAGE_SLOTS || !hasImage(cfg.imageId)) {
+    server.send(200, "text/plain", "not assigned");
+    return;
+  }
+  uint8_t buf[IMAGE_SIZE];
+  loadImage(cfg.imageId, buf);
+  for (uint8_t y = 0; y < MATRIX_HEIGHT; y++) {
+    for (uint8_t x = 0; x < MATRIX_WIDTH; x++) {
+      uint16_t idx = (y * MATRIX_WIDTH + x) * 3;
+      strip.setPixelColor(XY(x, y), strip.Color(buf[idx], buf[idx+1], buf[idx+2]));
+    }
+  }
+  strip.show();
+  server.send(200, "text/plain", "OK");
+}
+
+void handleImageGet() {
+  int id = server.arg("id").toInt();
+  if (id < 0 || id >= IMAGE_SLOTS) { server.send(400, "application/json", "{\"error\":\"bad id\"}"); return; }
+  uint8_t buf[IMAGE_SIZE];
+  if (!loadImage(id, buf)) { server.send(404, "application/json", "{\"error\":\"no image\"}"); return; }
+  JsonDocument doc;
+  doc["id"] = id;
+  doc["data"] = b64enc(buf, IMAGE_SIZE);
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleImageSave() {
+  int id = server.arg("id").toInt();
+  if (id < 0 || id >= IMAGE_SLOTS) { server.send(400, "application/json", "{\"error\":\"bad id\"}"); return; }
+  String body = server.arg("plain");
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) { server.send(400, "application/json", "{\"error\":\"bad json\"}"); return; }
+  const char* b64 = doc["data"];
+  if (!b64) { server.send(400, "application/json", "{\"error\":\"missing data\"}"); return; }
+  uint8_t buf[IMAGE_SIZE];
+  if (b64dec(b64, buf, IMAGE_SIZE) != IMAGE_SIZE) { server.send(400, "application/json", "{\"error\":\"bad size\"}"); return; }
+  if (saveImage(id, buf)) server.send(200, "application/json", "{\"ok\":true}");
+  else server.send(500, "application/json", "{\"error\":\"save failed\"}");
+}
+
+void handleImageList() {
+  JsonDocument doc;
+  JsonArray arr = doc["images"].to<JsonArray>();
+  for (uint8_t i = 0; i < IMAGE_SLOTS; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = i;
+    o["has"] = hasImage(i);
+  }
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleButtonList() {
+  JsonDocument doc;
+  JsonArray arr = doc["buttons"].to<JsonArray>();
+  for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["pin"] = gConfig.buttons[i].pin;
+    o["imageId"] = gConfig.buttons[i].imageId;
+  }
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleButtonSet() {
+  String body = server.arg("plain");
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) { server.send(400, "application/json", "{\"error\":\"bad json\"}"); return; }
+  JsonArray arr = doc["buttons"];
+  if (!arr) { server.send(400, "application/json", "{\"error\":\"missing buttons\"}"); return; }
+  for (uint8_t i = 0; i < BUTTON_COUNT && i < arr.size(); i++) {
+    JsonObject o = arr[i];
+    gConfig.buttons[i].pin = o["pin"] | 255;
+    gConfig.buttons[i].imageId = o["imageId"] | 255;
+  }
+  saveConfig();
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleUIGet() {
+  JsonDocument doc;
+  doc["language"] = gConfig.ui.language;
+  doc["theme"] = gConfig.ui.theme;
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleUISet() {
+  String body = server.arg("plain");
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) { server.send(400, "application/json", "{\"error\":\"bad json\"}"); return; }
+  gConfig.ui.language = doc["language"] | 0;
+  gConfig.ui.theme = doc["theme"] | 0;
+  saveConfig();
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
 // ---------- Setup / Loop ----------
 void setup() {
   Serial.begin(115200);
@@ -505,6 +824,14 @@ void setup() {
   server.on("/api/clear", HTTP_GET, handleClear);
   server.on("/api/brightness", HTTP_GET, handleBrightness);
   server.on("/api/pin", HTTP_GET, handlePin);
+  server.on("/api/button/press", HTTP_GET, handleButtonPress);
+  server.on("/api/image/get", HTTP_GET, handleImageGet);
+  server.on("/api/image/save", HTTP_POST, handleImageSave);
+  server.on("/api/image/list", HTTP_GET, handleImageList);
+  server.on("/api/button/list", HTTP_GET, handleButtonList);
+  server.on("/api/button/set", HTTP_POST, handleButtonSet);
+  server.on("/api/ui/get", HTTP_GET, handleUIGet);
+  server.on("/api/ui/set", HTTP_POST, handleUISet);
   server.begin();
 
   Serial.println(F("Web server started. Open http://192.168.4.1"));
