@@ -124,11 +124,94 @@ bool saveImage(uint8_t slot, const uint8_t* buf) {
   return len == IMAGE_SIZE;
 }
 
+// ---------- Color utility ----------
+static void hsvToRgb(uint8_t h, uint8_t s, uint8_t v, uint8_t& r, uint8_t& g, uint8_t& b) {
+  uint8_t region = h / 43;
+  uint8_t remainder = (h - (region * 43)) * 6;
+  uint8_t p = (v * (255 - s)) >> 8;
+  uint8_t q = (v * (255 - ((s * remainder) >> 8))) >> 8;
+  uint8_t t = (v * (255 - ((s * (255 - remainder)) >> 8))) >> 8;
+  switch (region) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+  }
+}
+
 bool hasImage(uint8_t slot) {
   if (slot >= IMAGE_SLOTS) return false;
   char path[16];
   snprintf(path, sizeof(path), "/img_%02u.bin", slot);
   return SPIFFS.exists(path);
+}
+
+// ---------- Default image generators ----------
+void generateHeart() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 0; y < 16; y++) {
+    for (uint8_t x = 0; x < 16; x++) {
+      float u = (x - 7.5f) / 3.8f;
+      float v = -(y - 6.0f) / 3.8f;   // flip Y so heart points up
+      float a = u * u + v * v - 1.0f;
+      if (a * a * a - u * u * v * v * v <= 0.0f) {
+        uint16_t idx = (y * 16 + x) * 3;
+        gImageBuf[idx + 0] = 255;   // R
+        gImageBuf[idx + 1] = 0;     // G
+        gImageBuf[idx + 2] = 0;     // B
+      }
+    }
+  }
+}
+
+void generateSmiley() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 0; y < 16; y++) {
+    for (uint8_t x = 0; x < 16; x++) {
+      uint16_t idx = (y * 16 + x) * 3;
+      float dx = x - 7.5f;
+      float dy = y - 7.5f;
+      float dist = dx * dx + dy * dy;
+      if (dist <= 30.0f) {
+        gImageBuf[idx + 0] = 255;   // yellow face
+        gImageBuf[idx + 1] = 255;
+        gImageBuf[idx + 2] = 0;
+      }
+    }
+  }
+  // eyes (black)
+  auto setPix = [&](uint8_t px, uint8_t py) {
+    uint16_t i = (py * 16 + px) * 3;
+    gImageBuf[i] = gImageBuf[i + 1] = gImageBuf[i + 2] = 0;
+  };
+  setPix(5, 5); setPix(6, 5);
+  setPix(10, 5); setPix(11, 5);
+  // mouth (black arc)
+  for (uint8_t x = 5; x <= 10; x++) setPix(x, 10);
+  setPix(4, 9); setPix(11, 9);
+}
+
+void generateRainbow() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 0; y < 16; y++) {
+    for (uint8_t x = 0; x < 16; x++) {
+      uint8_t hue = x * 16;   // 0..240 across the width
+      uint8_t r, g, b;
+      hsvToRgb(hue, 255, 255, r, g, b);
+      uint16_t idx = (y * 16 + x) * 3;
+      gImageBuf[idx + 0] = r;
+      gImageBuf[idx + 1] = g;
+      gImageBuf[idx + 2] = b;
+    }
+  }
+}
+
+void initDefaultImages() {
+  if (!hasImage(0)) { generateHeart();   saveImage(0, gImageBuf); Serial.println(F("Default: slot 0 = heart")); }
+  if (!hasImage(1)) { generateSmiley();  saveImage(1, gImageBuf); Serial.println(F("Default: slot 1 = smiley")); }
+  if (!hasImage(2)) { generateRainbow(); saveImage(2, gImageBuf); Serial.println(F("Default: slot 2 = rainbow")); }
 }
 
 // ---------- HTML ----------
@@ -325,6 +408,7 @@ void setup() {
   if (!loadConfig()) {
     initDefaults();
   }
+  initDefaultImages();
 
   strip.begin();
   strip.setBrightness(gBrightness);
