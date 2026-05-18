@@ -23,6 +23,7 @@ WebServer server(80);
 static inline uint16_t XY(uint8_t x, uint8_t y) {
   if (x >= MATRIX_WIDTH)  x = MATRIX_WIDTH - 1;
   if (y >= MATRIX_HEIGHT) y = MATRIX_HEIGHT - 1;
+  x = (MATRIX_WIDTH - 1) - x;   // horizontal flip (mirror left-right)
 #if MATRIX_LAYOUT == 1
   if (y & 1) return (y + 1) * MATRIX_WIDTH - 1 - x;
   else       return y * MATRIX_WIDTH + x;
