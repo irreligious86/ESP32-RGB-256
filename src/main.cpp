@@ -149,18 +149,21 @@ bool hasImage(uint8_t slot) {
 }
 
 // ---------- Default image generators ----------
+static inline void setPixel(uint8_t* buf, uint8_t x, uint8_t y, uint8_t r, uint8_t g, uint8_t b) {
+  if (x >= 16 || y >= 16) return;
+  uint16_t idx = (y * 16 + x) * 3;
+  buf[idx] = r; buf[idx + 1] = g; buf[idx + 2] = b;
+}
+
 void generateHeart() {
   memset(gImageBuf, 0, IMAGE_SIZE);
   for (uint8_t y = 0; y < 16; y++) {
     for (uint8_t x = 0; x < 16; x++) {
       float u = (x - 7.5f) / 3.8f;
-      float v = -(y - 6.0f) / 3.8f;   // flip Y so heart points up
+      float v = -(y - 6.0f) / 3.8f;
       float a = u * u + v * v - 1.0f;
       if (a * a * a - u * u * v * v * v <= 0.0f) {
-        uint16_t idx = (y * 16 + x) * 3;
-        gImageBuf[idx + 0] = 255;   // R
-        gImageBuf[idx + 1] = 0;     // G
-        gImageBuf[idx + 2] = 0;     // B
+        setPixel(gImageBuf, x, y, 255, 0, 0);
       }
     }
   }
@@ -170,48 +173,123 @@ void generateSmiley() {
   memset(gImageBuf, 0, IMAGE_SIZE);
   for (uint8_t y = 0; y < 16; y++) {
     for (uint8_t x = 0; x < 16; x++) {
-      uint16_t idx = (y * 16 + x) * 3;
       float dx = x - 7.5f;
       float dy = y - 7.5f;
-      float dist = dx * dx + dy * dy;
-      if (dist <= 30.0f) {
-        gImageBuf[idx + 0] = 255;   // yellow face
-        gImageBuf[idx + 1] = 255;
-        gImageBuf[idx + 2] = 0;
+      if (dx * dx + dy * dy <= 30.0f) {
+        setPixel(gImageBuf, x, y, 255, 255, 0);
       }
     }
   }
-  // eyes (black)
-  auto setPix = [&](uint8_t px, uint8_t py) {
-    uint16_t i = (py * 16 + px) * 3;
-    gImageBuf[i] = gImageBuf[i + 1] = gImageBuf[i + 2] = 0;
-  };
-  setPix(5, 5); setPix(6, 5);
-  setPix(10, 5); setPix(11, 5);
-  // mouth (black arc)
-  for (uint8_t x = 5; x <= 10; x++) setPix(x, 10);
-  setPix(4, 9); setPix(11, 9);
+  setPixel(gImageBuf, 5, 5, 0, 0, 0); setPixel(gImageBuf, 6, 5, 0, 0, 0);
+  setPixel(gImageBuf, 10, 5, 0, 0, 0); setPixel(gImageBuf, 11, 5, 0, 0, 0);
+  for (uint8_t x = 5; x <= 10; x++) setPixel(gImageBuf, x, 10, 0, 0, 0);
+  setPixel(gImageBuf, 4, 9, 0, 0, 0); setPixel(gImageBuf, 11, 9, 0, 0, 0);
 }
 
-void generateRainbow() {
+void generateLike() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 8; y <= 13; y++) for (uint8_t x = 5; x <= 10; x++) setPixel(gImageBuf, x, y, 24, 119, 242);
+  for (uint8_t y = 2; y <= 7; y++) for (uint8_t x = 6; x <= 9; x++) setPixel(gImageBuf, x, y, 24, 119, 242);
+}
+
+void generateDislike() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 3; y <= 8; y++) for (uint8_t x = 5; x <= 10; x++) setPixel(gImageBuf, x, y, 255, 0, 0);
+  for (uint8_t y = 9; y <= 14; y++) for (uint8_t x = 6; x <= 9; x++) setPixel(gImageBuf, x, y, 255, 0, 0);
+}
+
+void generateMiddleFinger() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 8; y <= 13; y++) for (uint8_t x = 5; x <= 10; x++) setPixel(gImageBuf, x, y, 255, 204, 0);
+  for (uint8_t y = 2; y <= 7; y++) for (uint8_t x = 7; x <= 8; x++) setPixel(gImageBuf, x, y, 255, 204, 0);
+}
+
+void generateStar() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  uint8_t r = 255, g = 215, b = 0;
+  for (uint8_t y = 6; y <= 9; y++) for (uint8_t x = 6; x <= 9; x++) setPixel(gImageBuf, x, y, r, g, b);
+  for (uint8_t i = 0; i < 4; i++) {
+    setPixel(gImageBuf, 7, i, r, g, b); setPixel(gImageBuf, 8, i, r, g, b);
+    setPixel(gImageBuf, 7, 12 + i, r, g, b); setPixel(gImageBuf, 8, 12 + i, r, g, b);
+    setPixel(gImageBuf, i, 7, r, g, b); setPixel(gImageBuf, i, 8, r, g, b);
+    setPixel(gImageBuf, 12 + i, 7, r, g, b); setPixel(gImageBuf, 12 + i, 8, r, g, b);
+  }
+}
+
+void generateFire() {
   memset(gImageBuf, 0, IMAGE_SIZE);
   for (uint8_t y = 0; y < 16; y++) {
     for (uint8_t x = 0; x < 16; x++) {
-      uint8_t hue = x * 16;   // 0..240 across the width
-      uint8_t r, g, b;
-      hsvToRgb(hue, 255, 255, r, g, b);
-      uint16_t idx = (y * 16 + x) * 3;
-      gImageBuf[idx + 0] = r;
-      gImageBuf[idx + 1] = g;
-      gImageBuf[idx + 2] = b;
+      float dx = fabs(x - 7.5f);
+      if (dx < (14.0f - y) * 0.6f && y > 2) {
+        uint8_t r = 255;
+        uint8_t g = (y < 8) ? 255 : 160;
+        uint8_t b = (y < 5) ? 80 : 0;
+        setPixel(gImageBuf, x, y, r, g, b);
+      }
     }
+  }
+}
+
+void generateSkull() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  for (uint8_t y = 2; y <= 10; y++) {
+    for (uint8_t x = 4; x <= 11; x++) {
+      float dx = x - 7.5f;
+      float dy = y - 6.0f;
+      if (dx * dx + dy * dy <= 16.0f) {
+        setPixel(gImageBuf, x, y, 255, 255, 255);
+      }
+    }
+  }
+  setPixel(gImageBuf, 5, 5, 0, 0, 0); setPixel(gImageBuf, 6, 5, 0, 0, 0);
+  setPixel(gImageBuf, 9, 5, 0, 0, 0); setPixel(gImageBuf, 10, 5, 0, 0, 0);
+  setPixel(gImageBuf, 7, 7, 0, 0, 0); setPixel(gImageBuf, 8, 7, 0, 0, 0);
+  for (uint8_t x = 6; x <= 9; x++) setPixel(gImageBuf, x, 9, 0, 0, 0);
+  setPixel(gImageBuf, 6, 10, 255, 255, 255); setPixel(gImageBuf, 9, 10, 255, 255, 255);
+}
+
+void generateCheck() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  uint8_t r = 0, g = 255, b = 0;
+  setPixel(gImageBuf, 3, 8, r, g, b); setPixel(gImageBuf, 4, 9, r, g, b);
+  setPixel(gImageBuf, 5, 10, r, g, b); setPixel(gImageBuf, 6, 9, r, g, b);
+  setPixel(gImageBuf, 7, 8, r, g, b); setPixel(gImageBuf, 8, 7, r, g, b);
+  setPixel(gImageBuf, 9, 6, r, g, b); setPixel(gImageBuf, 10, 5, r, g, b);
+  setPixel(gImageBuf, 11, 4, r, g, b); setPixel(gImageBuf, 12, 3, r, g, b);
+}
+
+void generateArrowUp() {
+  memset(gImageBuf, 0, IMAGE_SIZE);
+  uint8_t r = 255, g = 255, b = 255;
+  for (uint8_t y = 6; y <= 14; y++) { setPixel(gImageBuf, 7, y, r, g, b); setPixel(gImageBuf, 8, y, r, g, b); }
+  for (uint8_t y = 2; y <= 6; y++) {
+    uint8_t w = 6 - y;
+    for (uint8_t x = 7 - w; x <= 8 + w; x++) setPixel(gImageBuf, x, y, r, g, b);
   }
 }
 
 void initDefaultImages() {
-  if (!hasImage(0)) { generateHeart();   saveImage(0, gImageBuf); Serial.println(F("Default: slot 0 = heart")); }
-  if (!hasImage(1)) { generateSmiley();  saveImage(1, gImageBuf); Serial.println(F("Default: slot 1 = smiley")); }
-  if (!hasImage(2)) { generateRainbow(); saveImage(2, gImageBuf); Serial.println(F("Default: slot 2 = rainbow")); }
+  struct { void (*gen)(); const char* name; } defs[] = {
+    { generateHeart, "heart" },
+    { generateSmiley, "smiley" },
+    { generateLike, "like" },
+    { generateDislike, "dislike" },
+    { generateMiddleFinger, "middle finger" },
+    { generateStar, "star" },
+    { generateFire, "fire" },
+    { generateSkull, "skull" },
+    { generateCheck, "check" },
+    { generateArrowUp, "arrow up" },
+  };
+  for (uint8_t i = 0; i < 10; i++) {
+    if (!hasImage(i)) {
+      defs[i].gen();
+      saveImage(i, gImageBuf);
+      Serial.print(F("Default: slot ")); Serial.print(i);
+      Serial.print(F(" = ")); Serial.println(defs[i].name);
+    }
+  }
 }
 
 // ---------- HTML ----------
