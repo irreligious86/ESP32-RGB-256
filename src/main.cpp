@@ -2,6 +2,35 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Adafruit_NeoPixel.h>
+#include <SPIFFS.h>
+#include <ArduinoJson.h>
+
+// ---------- Storage constants ----------
+#define BUTTON_COUNT 20
+#define IMAGE_SLOTS  20
+#define IMAGE_SIZE   (16 * 16 * 3)   // 768 bytes (16x16 RGB)
+#define CONFIG_MAGIC 0x52474221UL   // 'RGB!' signature
+
+// ---------- Data structures ----------
+struct ButtonConfig {
+  uint8_t pin;      // GPIO pin number (255 = not assigned)
+  uint8_t imageId;  // Image slot 0..19 (255 = not assigned)
+};
+
+struct UIConfig {
+  uint8_t language; // 0 = English, 1 = Ukrainian
+  uint8_t theme;    // 0 = Dark, 1 = Light
+};
+
+struct DeviceConfig {
+  uint32_t magic;                   // validation signature
+  ButtonConfig buttons[BUTTON_COUNT];
+  UIConfig ui;
+};
+
+// ---------- Global storage variables ----------
+DeviceConfig gConfig;
+uint8_t gImageBuf[IMAGE_SIZE];   // one temporary 16x16 image buffer
 
 // ---------- Matrix ----------
 #define MATRIX_WIDTH  16
@@ -30,6 +59,76 @@ static inline uint16_t XY(uint8_t x, uint8_t y) {
 #else
   return y * MATRIX_WIDTH + x;
 #endif
+}
+
+// ---------- Storage helpers ----------
+bool initStorage() {
+  if (!SPIFFS.begin(true)) {
+    Serial.println(F("SPIFFS mount failed"));
+    return false;
+  }
+  Serial.println(F("SPIFFS mounted OK"));
+  return true;
+}
+
+bool loadConfig() {
+  File f = SPIFFS.open("/config.bin", "r");
+  if (!f) return false;
+  size_t len = f.read((uint8_t*)&gConfig, sizeof(DeviceConfig));
+  f.close();
+  if (len != sizeof(DeviceConfig) || gConfig.magic != CONFIG_MAGIC) {
+    return false;   // file missing, corrupt, or wrong format
+  }
+  return true;
+}
+
+void saveConfig() {
+  File f = SPIFFS.open("/config.bin", "w");
+  if (!f) return;
+  f.write((uint8_t*)&gConfig, sizeof(DeviceConfig));
+  f.close();
+}
+
+void initDefaults() {
+  memset(&gConfig, 0, sizeof(DeviceConfig));
+  gConfig.magic = CONFIG_MAGIC;
+  for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
+    gConfig.buttons[i].pin = 255;      // not assigned
+    gConfig.buttons[i].imageId = 255;  // not assigned
+  }
+  gConfig.ui.language = 0;   // English
+  gConfig.ui.theme = 0;      // Dark
+  saveConfig();
+  Serial.println(F("Default config created"));
+}
+
+bool loadImage(uint8_t slot, uint8_t* buf) {
+  if (slot >= IMAGE_SLOTS || !buf) return false;
+  char path[16];
+  snprintf(path, sizeof(path), "/img_%02u.bin", slot);
+  File f = SPIFFS.open(path, "r");
+  if (!f) return false;
+  size_t len = f.read(buf, IMAGE_SIZE);
+  f.close();
+  return len == IMAGE_SIZE;
+}
+
+bool saveImage(uint8_t slot, const uint8_t* buf) {
+  if (slot >= IMAGE_SLOTS || !buf) return false;
+  char path[16];
+  snprintf(path, sizeof(path), "/img_%02u.bin", slot);
+  File f = SPIFFS.open(path, "w");
+  if (!f) return false;
+  size_t len = f.write(buf, IMAGE_SIZE);
+  f.close();
+  return len == IMAGE_SIZE;
+}
+
+bool hasImage(uint8_t slot) {
+  if (slot >= IMAGE_SLOTS) return false;
+  char path[16];
+  snprintf(path, sizeof(path), "/img_%02u.bin", slot);
+  return SPIFFS.exists(path);
 }
 
 // ---------- HTML ----------
@@ -221,6 +320,11 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.println(F("\nESP32-S3 16x16 RGB Matrix — AP Mode"));
+
+  initStorage();
+  if (!loadConfig()) {
+    initDefaults();
+  }
 
   strip.begin();
   strip.setBrightness(gBrightness);
