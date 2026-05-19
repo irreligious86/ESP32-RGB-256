@@ -311,6 +311,34 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   --cell: #ddd; --grid: #bbb; --btn: #e0e0e0; --btn-hover: #d0d0d0;
   --input-bg: #fff; --input-border: #ccc;
 }
+[data-theme="matrix"] {
+  --bg: #000; --fg: #00ff41; --panel: #001100; --accent: #00ff41;
+  --cell: #001a00; --grid: #003300; --btn: #002200; --btn-hover: #003300;
+  --input-bg: #001100; --input-border: #00ff41;
+}
+[data-theme="win95"] {
+  --bg: #c0c0c0; --fg: #000; --panel: #c0c0c0; --accent: #000080;
+  --cell: #a0a0a0; --grid: #808080; --btn: #c0c0c0; --btn-hover: #d4d4d4;
+  --input-bg: #fff; --input-border: #808080;
+}
+[data-theme="win95"] button,
+[data-theme="win95"] .remote-btn,
+[data-theme="win95"] .editor-cell,
+[data-theme="win95"] input,
+[data-theme="win95"] select {
+  border-top: 2px solid #fff;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #404040;
+  border-right: 2px solid #404040;
+  border-radius: 0 !important;
+}
+[data-theme="win95"] button:active,
+[data-theme="win95"] .remote-btn:active {
+  border-top: 2px solid #404040;
+  border-left: 2px solid #404040;
+  border-bottom: 2px solid #fff;
+  border-right: 2px solid #fff;
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -432,7 +460,12 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
     <h2 data-t="settingsTitle">Settings</h2>
     <div class="settings-row">
       <label data-t="theme">Theme:</label>
-      <select id="setTheme" onchange="applyTheme()"><option value="dark">Dark</option><option value="light">Light</option></select>
+      <select id="setTheme" onchange="applyTheme()">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+        <option value="matrix">Matrix</option>
+        <option value="win95">Win95</option>
+      </select>
     </div>
     <div class="settings-row">
       <label data-t="language">Language:</label>
@@ -577,17 +610,20 @@ function saveAssign() {
   }).then(() => alert('Applied'));
 }
 
+const THEME_MAP = { dark: 0, light: 1, matrix: 2, win95: 3 };
+const THEME_REV = ['dark', 'light', 'matrix', 'win95'];
+
 function loadSettings() {
   fetch('/api/ui/get').then(r => r.json()).then(cfg => {
     document.getElementById('setLang').value = cfg.language === 1 ? 'ua' : 'en';
-    document.getElementById('setTheme').value = cfg.theme === 1 ? 'light' : 'dark';
+    document.getElementById('setTheme').value = THEME_REV[cfg.theme] || 'dark';
     applyLang(); applyTheme();
   });
 }
 function saveSettings() {
   const cfg = {
     language: document.getElementById('setLang').value === 'ua' ? 1 : 0,
-    theme: document.getElementById('setTheme').value === 'light' ? 1 : 0
+    theme: THEME_MAP[document.getElementById('setTheme').value] || 0
   };
   fetch('/api/ui/set', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
