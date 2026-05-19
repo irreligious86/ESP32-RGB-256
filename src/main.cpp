@@ -361,6 +361,24 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
   border: 1px solid var(--input-border); border-radius: 4px; padding: 4px;
 }
 .assign-btn { text-align: center; margin-top: 12px; }
+.btn-save {
+  background: var(--accent) !important; color: #fff !important;
+  border-color: var(--accent) !important; font-weight: 600;
+  padding: 10px 20px !important; border-radius: 8px !important;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.btn-save:hover { filter: brightness(1.15); }
+#btnErase {
+  opacity: 0.6;
+  transition: all 0.2s;
+}
+#btnErase.active {
+  background: #ff4444 !important;
+  border-color: #ff4444 !important;
+  color: #fff !important;
+  opacity: 1;
+  box-shadow: 0 0 12px rgba(255, 68, 68, 0.6);
+}
 .settings-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--grid); }
 .settings-row select { padding: 6px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: 4px; }
 .info { text-align: center; font-size: 0.7rem; color: #888; margin-top: 20px; padding-bottom: 20px; }
@@ -387,7 +405,7 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
     <div class="slot-row">
       <label data-t="slot">Slot:</label>
       <select id="libSlot" onchange="loadLibSlot()"></select>
-      <button onclick="saveLibSlot()" data-t="save">Save</button>
+      <button onclick="saveLibSlot()" class="btn-save" data-t="save">Save</button>
       <button onclick="clearLibSlot()" data-t="clear">Clear</button>
     </div>
     <div class="editor-grid" id="libGrid"></div>
@@ -407,7 +425,7 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
       <thead><tr><th data-t="btn">Btn</th><th data-t="pin">Pin</th><th data-t="image">Image</th></tr></thead>
       <tbody id="assignBody"></tbody>
     </table>
-    <div class="assign-btn"><button onclick="saveAssign()" data-t="apply">Apply</button></div>
+    <div class="assign-btn"><button onclick="saveAssign()" class="btn-save" data-t="apply">Apply</button></div>
   </div>
 
   <div id="tab-settings" class="tab">
@@ -420,7 +438,7 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
       <label data-t="language">Language:</label>
       <select id="setLang" onchange="applyLang()"><option value="en">English</option><option value="ua">Українська</option></select>
     </div>
-    <div class="assign-btn"><button onclick="saveSettings()" data-t="apply">Apply</button></div>
+    <div class="assign-btn"><button onclick="saveSettings()" class="btn-save" data-t="apply">Apply</button></div>
   </div>
 
   <div id="tab-help" class="tab">
@@ -581,7 +599,8 @@ function initSlots() {
   const sel = document.getElementById('libSlot');
   for (let i = 0; i < 20; i++) {
     const opt = document.createElement('option');
-    opt.value = i; opt.textContent = 'Slot ' + i;
+    opt.value = i;                          // внутренний индекс 0-19 (для API)
+    opt.textContent = 'Slot ' + (i + 1);    // для человека: 1-20
     sel.appendChild(opt);
   }
 }
