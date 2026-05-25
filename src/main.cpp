@@ -9,7 +9,7 @@
 #define BUTTON_COUNT 20
 #define IMAGE_SLOTS  20
 #define IMAGE_SIZE   (16 * 16 * 3)   // 768 bytes (16x16 RGB)
-#define CONFIG_MAGIC 0x52474221UL   // 'RGB!' signature
+#define CONFIG_MAGIC 0x52474222UL   // 'RGB!' signature v2 (added effects)
 
 // ---------- Data structures ----------
 struct ButtonConfig {
@@ -22,10 +22,19 @@ struct UIConfig {
   uint8_t theme;    // 0 = Dark, 1 = Light
 };
 
+struct EffectConfig {
+  uint16_t fadeInMs;
+  uint16_t fadeOutMs;
+  uint16_t pauseMs;
+  uint8_t  cycles;
+  uint16_t maxDurationMs;
+};
+
 struct DeviceConfig {
   uint32_t magic;                   // validation signature
   ButtonConfig buttons[BUTTON_COUNT];
   UIConfig ui;
+  EffectConfig effects;
 };
 
 // ---------- Global storage variables ----------
@@ -47,6 +56,13 @@ Adafruit_NeoPixel strip(NUM_LEDS, currentPin, NEO_GRB + NEO_KHZ800);
 
 uint8_t gBrightness = 64;
 WebServer server(80);
+
+// ---------- Effect engine ----------
+enum EffectState { EFF_IDLE, EFF_FADE_IN, EFF_SHOW, EFF_FADE_OUT, EFF_PAUSE };
+EffectState gEffState = EFF_IDLE;
+unsigned long gEffTimer = 0;
+uint8_t  gEffCycle = 0;
+uint8_t  gEffBuf[IMAGE_SIZE];
 
 // ---------- XY ----------
 static inline uint16_t XY(uint8_t x, uint8_t y) {
@@ -410,6 +426,12 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
 .settings-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--grid); }
 .settings-row select { padding: 6px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: 4px; }
 .info { text-align: center; font-size: 0.7rem; color: #888; margin-top: 20px; padding-bottom: 20px; }
+.tpl-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-width: 320px; margin: 0 auto; }
+.tpl-btn { aspect-ratio: 1; background: var(--cell); border: 1px solid var(--grid); border-radius: 4px; cursor: pointer; overflow: hidden; padding: 0; }
+.tpl-btn canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+.remote-btn { position: relative; overflow: hidden; padding: 0; }
+.remote-btn canvas { width: 100%; height: 100%; image-rendering: pixelated; position: absolute; top: 0; left: 0; }
+.rnum { position: relative; z-index: 1; font-size: 0.75rem; font-weight: 700; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; color: #fff; }
 </style>
 </head>
 <body data-theme="dark">
@@ -418,6 +440,7 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
   <button onclick="showTab('remote',this)" class="active" data-t="remote">Remote</button>
   <button onclick="showTab('library',this)" data-t="library">Library</button>
   <button onclick="showTab('assign',this)" data-t="assign">Assign</button>
+  <button onclick="showTab('effects',this)" data-t="effects">Effects</button>
   <button onclick="showTab('settings',this)" data-t="settings">Settings</button>
   <button onclick="showTab('help',this)" data-t="help">Help</button>
 </header>
@@ -445,6 +468,10 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
       <input type="range" id="briRange" min="0" max="255" value="64" oninput="setBri(this.value)">
       <span id="briVal">64</span>
     </div>
+    <div style="margin-top:12px;">
+      <label data-t="templates" style="display:block; margin-bottom:6px; font-weight:600;">Templates:</label>
+      <div class="tpl-grid" id="tplGrid"></div>
+    </div>
   </div>
 
   <div id="tab-assign" class="tab">
@@ -454,6 +481,31 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
       <tbody id="assignBody"></tbody>
     </table>
     <div class="assign-btn"><button onclick="saveAssign()" class="btn-save" data-t="apply">Apply</button></div>
+  </div>
+
+  <div id="tab-effects" class="tab">
+    <h2 data-t="effectsTitle">Effects</h2>
+    <div class="settings-row">
+      <label data-t="fadeIn">Fade In (ms):</label>
+      <input type="number" id="effFadeIn" value="0" min="0" max="5000" style="width:80px; text-align:center; background:var(--input-bg); color:var(--fg); border:1px solid var(--input-border); border-radius:4px; padding:4px;">
+    </div>
+    <div class="settings-row">
+      <label data-t="fadeOut">Fade Out (ms):</label>
+      <input type="number" id="effFadeOut" value="0" min="0" max="5000" style="width:80px; text-align:center; background:var(--input-bg); color:var(--fg); border:1px solid var(--input-border); border-radius:4px; padding:4px;">
+    </div>
+    <div class="settings-row">
+      <label data-t="pause">Pause (ms):</label>
+      <input type="number" id="effPause" value="0" min="0" max="10000" style="width:80px; text-align:center; background:var(--input-bg); color:var(--fg); border:1px solid var(--input-border); border-radius:4px; padding:4px;">
+    </div>
+    <div class="settings-row">
+      <label data-t="cycles">Cycles:</label>
+      <input type="number" id="effCycles" value="1" min="1" max="255" style="width:80px; text-align:center; background:var(--input-bg); color:var(--fg); border:1px solid var(--input-border); border-radius:4px; padding:4px;">
+    </div>
+    <div class="settings-row">
+      <label data-t="maxDuration">Show Time (ms):</label>
+      <input type="number" id="effMaxDur" value="1000" min="0" max="30000" style="width:80px; text-align:center; background:var(--input-bg); color:var(--fg); border:1px solid var(--input-border); border-radius:4px; padding:4px;">
+    </div>
+    <div class="assign-btn"><button onclick="saveEffects()" class="btn-save" data-t="apply">Apply</button></div>
   </div>
 
   <div id="tab-settings" class="tab">
@@ -483,14 +535,16 @@ h2 { font-size: 1.1rem; margin-bottom: 14px; text-align: center; }
 
 <script>
 const T = {
-  en: { remote:"Remote", library:"Library", assign:"Assign", settings:"Settings", help:"Help",
-        remoteTitle:"Virtual Buttons", libraryTitle:"Image Library", assignTitle:"Button Mapping", settingsTitle:"Settings", helpTitle:"Help",
+  en: { remote:"Remote", library:"Library", assign:"Assign", effects:"Effects", settings:"Settings", help:"Help",
+        remoteTitle:"Virtual Buttons", libraryTitle:"Image Library", assignTitle:"Button Mapping", effectsTitle:"Effects", settingsTitle:"Settings", helpTitle:"Help",
         slot:"Slot", save:"Save", load:"Load", clear:"Clear", color:"Color", erase:"Eraser", brightness:"Brightness",
-        btn:"Btn", pin:"Pin", image:"Image", apply:"Apply", theme:"Theme", language:"Language", helpSoon:"Coming soon..." },
-  ua: { remote:"Пульт", library:"Бібліотека", assign:"Назначення", settings:"Налаштування", help:"Довідка",
-        remoteTitle:"Віртуальні кнопки", libraryTitle:"Бібліотека", assignTitle:"Назначення", settingsTitle:"Налаштування", helpTitle:"Довідка",
+        btn:"Btn", pin:"Pin", image:"Image", apply:"Apply", theme:"Theme", language:"Language", helpSoon:"Coming soon...",
+        templates:"Templates", fadeIn:"Fade In", fadeOut:"Fade Out", pause:"Pause", cycles:"Cycles", maxDuration:"Show Time" },
+  ua: { remote:"Пульт", library:"Бібліотека", assign:"Назначення", effects:"Ефекти", settings:"Налаштування", help:"Довідка",
+        remoteTitle:"Віртуальні кнопки", libraryTitle:"Бібліотека", assignTitle:"Назначення", effectsTitle:"Ефекти", settingsTitle:"Налаштування", helpTitle:"Довідка",
         slot:"Слот", save:"Зберегти", load:"Завантажити", clear:"Очистити", color:"Колір", erase:"Гумка", brightness:"Яскравість",
-        btn:"Кнопка", pin:"Пін", image:"Зображення", apply:"Застосувати", theme:"Тема", language:"Мова", helpSoon:"Незабаром..." }
+        btn:"Кнопка", pin:"Пін", image:"Зображення", apply:"Застосувати", theme:"Тема", language:"Мова", helpSoon:"Незабаром...",
+        templates:"Шаблони", fadeIn:"Затухання вхід", fadeOut:"Затухання вихід", pause:"Пауза", cycles:"Цикли", maxDuration:"Час показу" }
 };
 
 let isErasing = false, isDrawing = false;
@@ -518,10 +572,38 @@ function initRemote() {
   const g = document.getElementById('remoteGrid');
   for (let i = 0; i < 20; i++) {
     const b = document.createElement('button');
-    b.className = 'remote-btn'; b.textContent = i + 1;
+    b.className = 'remote-btn';
+    b.id = 'rbtn' + i;
+    b.innerHTML = `<canvas width="16" height="16" id="rcvs${i}"></canvas><span class="rnum">${i+1}</span>`;
     b.onclick = () => fetch('/api/button/press?id=' + i);
     g.appendChild(b);
   }
+}
+function drawRemoteThumb(idx, b64) {
+  const dec = atob(b64);
+  const cvs = document.getElementById('rcvs' + idx);
+  if (!cvs) return;
+  const ctx = cvs.getContext('2d');
+  const img = ctx.createImageData(16, 16);
+  for (let i = 0; i < 256; i++) {
+    img.data[i*4] = dec.charCodeAt(i*3);
+    img.data[i*4+1] = dec.charCodeAt(i*3+1);
+    img.data[i*4+2] = dec.charCodeAt(i*3+2);
+    img.data[i*4+3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function loadRemoteThumbs() {
+  fetch('/api/button/list').then(r => r.json()).then(cfg => {
+    for (let i = 0; i < 20; i++) {
+      if (cfg.buttons[i].imageId !== 255) {
+        fetch('/api/image/get?id=' + cfg.buttons[i].imageId)
+          .then(r => r.json())
+          .then(j => { if (j.data) drawRemoteThumb(i, j.data); })
+          .catch(()=>{});
+      }
+    }
+  });
 }
 
 function initLibGrid() {
@@ -591,18 +673,28 @@ function drawLibGrid() {
 
 function initAssign() {
   const tb = document.getElementById('assignBody');
+  let pinOpts = '<option value="255">—</option>';
+  for (let p = 0; p <= 48; p++) pinOpts += `<option value="${p}">${p}</option>`;
+  let slotOpts = '<option value="255">—</option>';
+  for (let s = 1; s <= 20; s++) slotOpts += `<option value="${s}">${s}</option>`;
   fetch('/api/button/list').then(r => r.json()).then(cfg => {
     for (let i = 0; i < 20; i++) {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${i+1}</td><td><input id="apin${i}" value="${cfg.buttons[i].pin}"></td><td><input id="aimg${i}" value="${cfg.buttons[i].imageId}"></td>`;
+      const pinSel = cfg.buttons[i].pin === 255 ? '255' : String(cfg.buttons[i].pin);
+      const imgSel = cfg.buttons[i].imageId === 255 ? '255' : String(cfg.buttons[i].imageId + 1);
+      tr.innerHTML = `<td>${i+1}</td><td><select id="apin${i}">${pinOpts}</select></td><td><select id="aimg${i}">${slotOpts}</select></td>`;
       tb.appendChild(tr);
+      document.getElementById('apin'+i).value = pinSel;
+      document.getElementById('aimg'+i).value = imgSel;
     }
   });
 }
 function saveAssign() {
   const btns = [];
   for (let i = 0; i < 20; i++) {
-    btns.push({ pin: parseInt(document.getElementById('apin'+i).value), imageId: parseInt(document.getElementById('aimg'+i).value) });
+    const pinVal = document.getElementById('apin'+i).value;
+    const imgVal = document.getElementById('aimg'+i).value;
+    btns.push({ pin: parseInt(pinVal), imageId: imgVal === '255' ? 255 : (parseInt(imgVal) - 1) });
   }
   fetch('/api/button/set', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -631,22 +723,192 @@ function saveSettings() {
   }).then(() => alert('Saved'));
 }
 
+function tplBuf() { return new Uint8Array(768); }
+function setTpl(buf, x, y, r, g, b) {
+  if (x < 0 || x > 15 || y < 0 || y > 15) return;
+  const i = (y * 16 + x) * 3;
+  buf[i] = r; buf[i+1] = g; buf[i+2] = b;
+}
+function genArrowUp(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let d = false;
+    if (y < 8) { let w = y; if (x >= 7-w && x <= 8+w) d = true; }
+    else if (x >= 6 && x <= 9) d = true;
+    if (d) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+function genArrowDown(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let d = false;
+    if (y >= 8) { let w = 15-y; if (x >= 7-w && x <= 8+w) d = true; }
+    else if (x >= 6 && x <= 9) d = true;
+    if (d) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+function genArrowLeft(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let d = false;
+    if (x < 8) { let w = x; if (y >= 7-w && y <= 8+w) d = true; }
+    else if (y >= 6 && y <= 9) d = true;
+    if (d) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+function genArrowRight(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let d = false;
+    if (x >= 8) { let w = 15-x; if (y >= 7-w && y <= 8+w) d = true; }
+    else if (y >= 6 && y <= 9) d = true;
+    if (d) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+function genCross(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let i = 0; i < 16; i++) { setTpl(b, i, i, r, g, bl); setTpl(b, i, 15-i, r, g, bl); }
+  return b;
+}
+function genCircle(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = x-7.5, dy = y-7.5;
+    if (Math.abs(Math.sqrt(dx*dx+dy*dy)-6.5) < 1.0) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+function genSquare(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let x = 3; x <= 12; x++) { setTpl(b, x, 3, r,g,bl); setTpl(b, x, 12, r,g,bl); }
+  for (let y = 3; y <= 12; y++) { setTpl(b, 3, y, r,g,bl); setTpl(b, 12, y, r,g,bl); }
+  return b;
+}
+function genHeart(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  const h = ['..............','..............','...##....##...','..####..####..','.##########...','.#########....','..#######.....','...#####......','....###.......','.....#........','..............','..............','..............','..............','..............','..............'];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (h[y] && h[y][x] === '#') setTpl(b, x, y, r, g, bl);
+  return b;
+}
+function genStar(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  const h = ['..............','.......#......','.......#......','...#...#...#..','....#..#..#...','.....#####....','......###.....','.....#####....','....#..#..#...','...#...#...#..','.......#......','.......#......','..............','..............','..............','..............'];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (h[y] && h[y][x] === '#') setTpl(b, x, y, r, g, bl);
+  return b;
+}
+function genSmiley(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = x-7.5, dy = y-7.5, d = Math.sqrt(dx*dx+dy*dy);
+    if (Math.abs(d-6.5) < 1.0) setTpl(b, x, y, r, g, bl);
+    if (d < 6.5) {
+      if (y === 5 && (x === 5 || x === 10)) setTpl(b, x, y, r, g, bl);
+      if (y >= 9 && y <= 11 && x >= 5 && x <= 10) {
+        const mx = (x-7.5)/3.0, my = (y-9)/2.0;
+        if (mx*mx + my*my <= 1.2) setTpl(b, x, y, r, g, bl);
+      }
+    }
+  }
+  return b;
+}
+function genCheck(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  const pts = [[2,8],[3,9],[4,10],[5,11],[6,10],[7,9],[8,8],[9,7],[10,6],[11,5],[12,4],[13,3]];
+  for (const [x,y] of pts) {
+    setTpl(b, x, y, r, g, bl); setTpl(b, x+1, y, r, g, bl);
+    setTpl(b, x, y+1, r, g, bl); setTpl(b, x+1, y+1, r, g, bl);
+  }
+  return b;
+}
+function genDiamond(col) {
+  const b = tplBuf(), [r,g,bl] = col;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let d = false, w = y < 8 ? y : 15-y;
+    if (x >= 7-w && x <= 8+w) d = true;
+    if (d) setTpl(b, x, y, r, g, bl);
+  }
+  return b;
+}
+const TEMPLATES = [
+  { name:'↑', gen:()=>genArrowUp([0,200,255]) },
+  { name:'↓', gen:()=>genArrowDown([0,200,255]) },
+  { name:'←', gen:()=>genArrowLeft([0,200,255]) },
+  { name:'→', gen:()=>genArrowRight([0,200,255]) },
+  { name:'✕', gen:()=>genCross([255,50,50]) },
+  { name:'○', gen:()=>genCircle([255,200,0]) },
+  { name:'□', gen:()=>genSquare([255,200,0]) },
+  { name:'♥', gen:()=>genHeart([255,0,80]) },
+  { name:'★', gen:()=>genStar([255,220,0]) },
+  { name:'☺', gen:()=>genSmiley([0,220,0]) },
+  { name:'✓', gen:()=>genCheck([0,220,100]) },
+  { name:'◆', gen:()=>genDiamond([200,0,255]) }
+];
+function drawTplThumb(canvas, buf) {
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(16, 16);
+  for (let i = 0; i < 256; i++) {
+    img.data[i*4] = buf[i*3]; img.data[i*4+1] = buf[i*3+1];
+    img.data[i*4+2] = buf[i*3+2]; img.data[i*4+3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function loadTemplates() {
+  const g = document.getElementById('tplGrid');
+  TEMPLATES.forEach(tpl => {
+    const btn = document.createElement('button');
+    btn.className = 'tpl-btn'; btn.title = tpl.name;
+    const cvs = document.createElement('canvas');
+    cvs.width = 16; cvs.height = 16;
+    drawTplThumb(cvs, tpl.gen());
+    btn.appendChild(cvs);
+    btn.onclick = () => { libData.set(tpl.gen()); drawLibGrid(); };
+    g.appendChild(btn);
+  });
+}
+function loadEffects() {
+  fetch('/api/effect/get').then(r => r.json()).then(cfg => {
+    document.getElementById('effFadeIn').value = cfg.fadeInMs || 0;
+    document.getElementById('effFadeOut').value = cfg.fadeOutMs || 0;
+    document.getElementById('effPause').value = cfg.pauseMs || 0;
+    document.getElementById('effCycles').value = cfg.cycles || 1;
+    document.getElementById('effMaxDur').value = cfg.maxDurationMs || 1000;
+  });
+}
+function saveEffects() {
+  const cfg = {
+    fadeInMs: parseInt(document.getElementById('effFadeIn').value) || 0,
+    fadeOutMs: parseInt(document.getElementById('effFadeOut').value) || 0,
+    pauseMs: parseInt(document.getElementById('effPause').value) || 0,
+    cycles: parseInt(document.getElementById('effCycles').value) || 1,
+    maxDurationMs: parseInt(document.getElementById('effMaxDur').value) || 1000
+  };
+  fetch('/api/effect/set', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg)
+  }).then(() => alert('Saved'));
+}
 function initSlots() {
   const sel = document.getElementById('libSlot');
   for (let i = 0; i < 20; i++) {
     const opt = document.createElement('option');
-    opt.value = i;                          // внутренний индекс 0-19 (для API)
-    opt.textContent = 'Slot ' + (i + 1);    // для человека: 1-20
+    opt.value = i;
+    opt.textContent = 'Slot ' + (i + 1);
     sel.appendChild(opt);
   }
 }
-
 window.onload = () => {
   initSlots();
   initRemote();
   initLibGrid();
+  loadTemplates();
   initAssign();
   loadSettings();
+  loadEffects();
+  loadRemoteThumbs();
 };
 </script>
 </body>
@@ -748,15 +1010,10 @@ void handleButtonPress() {
     server.send(200, "text/plain", "not assigned");
     return;
   }
-  uint8_t buf[IMAGE_SIZE];
-  loadImage(cfg.imageId, buf);
-  for (uint8_t y = 0; y < MATRIX_HEIGHT; y++) {
-    for (uint8_t x = 0; x < MATRIX_WIDTH; x++) {
-      uint16_t idx = (y * MATRIX_WIDTH + x) * 3;
-      strip.setPixelColor(XY(x, y), strip.Color(buf[idx], buf[idx+1], buf[idx+2]));
-    }
-  }
-  strip.show();
+  loadImage(cfg.imageId, gEffBuf);
+  gEffCycle = 0;
+  gEffState = EFF_FADE_IN;
+  gEffTimer = millis();
   server.send(200, "text/plain", "OK");
 }
 
@@ -850,6 +1107,115 @@ void handleUISet() {
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
+// ---------- Effect engine ----------
+static void renderEffectBuf() {
+  for (uint8_t y = 0; y < MATRIX_HEIGHT; y++) {
+    for (uint8_t x = 0; x < MATRIX_WIDTH; x++) {
+      uint16_t idx = (y * MATRIX_WIDTH + x) * 3;
+      strip.setPixelColor(XY(x, y), strip.Color(gEffBuf[idx], gEffBuf[idx+1], gEffBuf[idx+2]));
+    }
+  }
+  strip.show();
+}
+
+static void updateEffect() {
+  if (gEffState == EFF_IDLE) return;
+  unsigned long now = millis();
+  EffectConfig& e = gConfig.effects;
+  switch (gEffState) {
+    case EFF_FADE_IN: {
+      if (e.fadeInMs == 0) {
+        strip.setBrightness(gBrightness);
+        renderEffectBuf();
+        gEffTimer = now;
+        gEffState = EFF_SHOW;
+      } else {
+        unsigned long dt = now - gEffTimer;
+        if (dt >= e.fadeInMs) {
+          strip.setBrightness(gBrightness);
+          renderEffectBuf();
+          gEffTimer = now;
+          gEffState = EFF_SHOW;
+        } else {
+          uint8_t bri = (uint8_t)((uint32_t)dt * gBrightness / e.fadeInMs);
+          strip.setBrightness(bri);
+          renderEffectBuf();
+        }
+      }
+      break;
+    }
+    case EFF_SHOW: {
+      unsigned long showTime = e.maxDurationMs > 0 ? e.maxDurationMs : 1000;
+      if (now - gEffTimer >= showTime) {
+        gEffTimer = now;
+        gEffState = EFF_FADE_OUT;
+      }
+      break;
+    }
+    case EFF_FADE_OUT: {
+      if (e.fadeOutMs == 0) {
+        strip.clear();
+        strip.show();
+        gEffTimer = now;
+        gEffState = EFF_PAUSE;
+      } else {
+        unsigned long dt = now - gEffTimer;
+        if (dt >= e.fadeOutMs) {
+          strip.clear();
+          strip.show();
+          gEffTimer = now;
+          gEffState = EFF_PAUSE;
+        } else {
+          uint8_t bri = gBrightness - (uint8_t)((uint32_t)dt * gBrightness / e.fadeOutMs);
+          strip.setBrightness(bri);
+          renderEffectBuf();
+        }
+      }
+      break;
+    }
+    case EFF_PAUSE: {
+      if (now - gEffTimer >= e.pauseMs) {
+        gEffCycle++;
+        if (gEffCycle >= e.cycles || e.cycles == 0) {
+          gEffState = EFF_IDLE;
+          strip.setBrightness(gBrightness);
+        } else {
+          gEffTimer = now;
+          gEffState = EFF_FADE_IN;
+        }
+      }
+      break;
+    }
+    default: break;
+  }
+}
+
+void handleEffectGet() {
+  JsonDocument doc;
+  doc["fadeInMs"] = gConfig.effects.fadeInMs;
+  doc["fadeOutMs"] = gConfig.effects.fadeOutMs;
+  doc["pauseMs"] = gConfig.effects.pauseMs;
+  doc["cycles"] = gConfig.effects.cycles;
+  doc["maxDurationMs"] = gConfig.effects.maxDurationMs;
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleEffectSet() {
+  String body = server.arg("plain");
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body);
+  if (err) { server.send(400, "application/json", "{\"error\":\"bad json\"}"); return; }
+  gConfig.effects.fadeInMs = doc["fadeInMs"] | 0;
+  gConfig.effects.fadeOutMs = doc["fadeOutMs"] | 0;
+  gConfig.effects.pauseMs = doc["pauseMs"] | 0;
+  gConfig.effects.cycles = doc["cycles"] | 1;
+  gConfig.effects.maxDurationMs = doc["maxDurationMs"] | 1000;
+  saveConfig();
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
 // ---------- Setup / Loop ----------
 void setup() {
   Serial.begin(115200);
@@ -887,6 +1253,8 @@ void setup() {
   server.on("/api/button/set", HTTP_POST, handleButtonSet);
   server.on("/api/ui/get", HTTP_GET, handleUIGet);
   server.on("/api/ui/set", HTTP_POST, handleUISet);
+  server.on("/api/effect/get", HTTP_GET, handleEffectGet);
+  server.on("/api/effect/set", HTTP_POST, handleEffectSet);
   server.begin();
 
   Serial.println(F("Web server started. Open http://192.168.4.1"));
@@ -894,4 +1262,5 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  updateEffect();
 }
